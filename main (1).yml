@@ -1,0 +1,1363 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Build OrbQuest Bot APK
+        run: |
+          set -e
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$ANDROID_HOME/licenses/android-sdk-license"
+
+          mkdir -p app/src/main/res/xml app/src/main/java/com/bot/orbquest
+
+          cat << 'EOF' > gradle.properties
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2048m
+          EOF
+
+          cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "OrbQuestBot"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.1.4' apply false
+          }
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.bot.orbquest'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.bot.orbquest"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 14
+                  versionName "14.0"
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+              </queries>
+              <application
+                  android:label="OrbQuest Bot"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:roundIcon="@android:drawable/sym_def_app_icon"
+                  android:theme="@android:style/Theme.DeviceDefault.Light.DarkActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".BotService"
+                      android:label="OrbQuest Bot Service"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/service_config" />
+                  </service>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/service_config.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeAllMask"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:canPerformGestures="true"
+              android:canRetrieveWindowContent="true"
+              android:canTakeScreenshot="true"
+              android:accessibilityFlags="flagReportViewIds|flagIncludeNotImportantViews"
+              android:notificationTimeout="100" />
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/bot/orbquest/MainActivity.java
+          package com.bot.orbquest;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  LinearLayout layout = new LinearLayout(this);
+                  layout.setOrientation(LinearLayout.VERTICAL);
+                  layout.setPadding(60, 80, 60, 60);
+                  layout.setBackgroundColor(Color.WHITE);
+
+                  TextView title = new TextView(this);
+                  title.setText("OrbQuest Auto-Ad Bot");
+                  title.setTextSize(22);
+                  title.setTextColor(Color.BLACK);
+                  title.setPadding(0, 0, 0, 20);
+
+                  TextView info = new TextView(this);
+                  info.setText("1. (Opsional) Aktifkan Izin Overlay\n2. Aktifkan Aksesibilitas 'OrbQuest Bot Service'\n3. BUKA game Orb Quest dulu, lalu tekan GAS\n\nDeteksi warna butuh Android 11+.");
+                  info.setTextSize(15);
+                  info.setTextColor(Color.DKGRAY);
+                  info.setPadding(0, 0, 0, 50);
+
+                  Button btnOverlay = new Button(this);
+                  btnOverlay.setText("1. AKTIFKAN IZIN OVERLAY");
+                  btnOverlay.setBackgroundColor(Color.parseColor("#1565C0"));
+                  btnOverlay.setTextColor(Color.WHITE);
+                  btnOverlay.setOnClickListener(v -> {
+                      try {
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                              startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                      Uri.parse("package:" + getPackageName())));
+                          }
+                      } catch (Exception e) {
+                          startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                      }
+                  });
+
+                  Button btnAccess = new Button(this);
+                  btnAccess.setText("2. AKTIFKAN AKSESIBILITAS");
+                  btnAccess.setBackgroundColor(Color.parseColor("#2E7D32"));
+                  btnAccess.setTextColor(Color.WHITE);
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          LinearLayout.LayoutParams.WRAP_CONTENT);
+                  lp.setMargins(0, 30, 0, 0);
+                  btnAccess.setLayoutParams(lp);
+                  btnAccess.setOnClickListener(v -> {
+                      try {
+                          startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                      } catch (Exception e) {
+                          Toast.makeText(this, "Buka Pengaturan -> Aksesibilitas manual", Toast.LENGTH_LONG).show();
+                      }
+                  });
+
+                  layout.addView(title);
+                  layout.addView(info);
+                  layout.addView(btnOverlay);
+                  layout.addView(btnAccess);
+                  setContentView(layout);
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/bot/orbquest/BotService.java
+          package com.bot.orbquest;
+
+          import android.accessibilityservice.AccessibilityService;
+          import android.accessibilityservice.GestureDescription;
+          import android.graphics.Bitmap;
+          import android.graphics.Color;
+          import android.graphics.Path;
+          import android.graphics.PixelFormat;
+          import android.graphics.Rect;
+          import android.content.Intent;
+          import android.os.PowerManager;
+          import android.hardware.HardwareBuffer;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.util.DisplayMetrics;
+          import android.util.Log;
+          import android.view.Display;
+          import android.view.Gravity;
+          import android.view.WindowManager;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.view.accessibility.AccessibilityNodeInfo;
+          import android.widget.Button;
+          import android.widget.Toast;
+
+          import java.util.ArrayList;
+          import java.util.List;
+          import java.util.Random;
+
+          public class BotService extends AccessibilityService {
+              private static final String TAG = "OQ";
+
+              private boolean isRunning = false;
+              private boolean inAdMode = false;
+              private final Handler handler = new Handler(Looper.getMainLooper());
+              private final Random rnd = new Random();
+
+              private int gen = 0;
+              private int cycleId = 0;
+              private int pendingId = -1;
+              private int width = 1080;
+              private int height = 2400;
+              private WindowManager wm;
+              private Button floatBtn;
+
+              private String gamePkg = "";
+              private volatile String lastClass = "";
+              private long adStartMs = 0;
+              private int closeSweepIdx = 0;
+              private int noOrbCount = 0;
+              private int fallbackIdx = 0;
+
+              // Anti-jeda
+              private long lastLoopMs = 0;
+              private long lastFastMs = 0;
+              private long lastSig = 0;
+              private long sigSameSince = 0;
+              private int recoverStage = 0;
+              private long lastRecoverMs = 0;
+              private long notGameSince = 0;
+              private long lastLaunchMs = 0;
+              private PowerManager.WakeLock wl;
+              private WindowManager.LayoutParams ovParams;
+
+              // Deteksi tombol tutup iklan (simbol putih di lingkaran gelap)
+              private int[] lastGlyph = null;
+              private int glyphStreak = 0;
+              private long closeTapMs = 0;
+              private long noCloseUntil = 0;
+              private long lastNudgeMs = 0;
+              private long lastShotMs = 0;
+              private long lastDumpMs = 0;
+
+              // Deteksi "benda baru muncul & diam" di pojok atas (bentuk tombol apa pun)
+              private static final int AS = 3;
+              private static final int ATOL = 24;
+              private final ArrayList<int[][]> cornerHist = new ArrayList<>();
+              private long lastHistMs = 0;
+              private int histW = 0, histH = 0;
+
+              private static final String[] RESUME_LABELS = {
+                  "resume", "lanjutkan", "continue watching", "lanjut menonton",
+                  "tetap menonton", "keep watching"
+              };
+
+              // Cadangan kalau screenshot tidak tersedia (Android < 11)
+              private final float[][] orbGrid = {
+                  {0.20f, 0.52f}, {0.35f, 0.52f}, {0.50f, 0.52f}, {0.65f, 0.52f}, {0.80f, 0.52f},
+                  {0.18f, 0.60f}, {0.34f, 0.60f}, {0.50f, 0.60f}, {0.66f, 0.60f}, {0.82f, 0.60f},
+                  {0.18f, 0.68f}, {0.34f, 0.68f}, {0.50f, 0.68f}, {0.66f, 0.68f}, {0.82f, 0.68f},
+                  {0.22f, 0.74f}, {0.38f, 0.74f}, {0.54f, 0.74f}, {0.70f, 0.74f}, {0.84f, 0.74f}
+              };
+
+              private final float[][] closeCornerPoints = {
+                  {0.93f, 0.042f}, {0.90f, 0.042f}, {0.93f, 0.065f}, {0.90f, 0.065f},
+                  {0.93f, 0.090f}, {0.07f, 0.042f}, {0.10f, 0.042f}, {0.07f, 0.065f},
+                  {0.95f, 0.030f}, {0.05f, 0.030f}
+              };
+
+              private static final String[] AD_CLASS_HINTS = {
+                  "adactivity", ".ads.", "interstitial", "adunit", "applovin", "fullscreenactivity",
+                  "openadsdk", "vungle", "mbridge", "ironsource", "inmobi", "chartboost", "mintegral"
+              };
+
+              @Override
+              protected void onServiceConnected() {
+                  super.onServiceConnected();
+                  try {
+                      wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+                      DisplayMetrics m = new DisplayMetrics();
+                      wm.getDefaultDisplay().getRealMetrics(m);
+                      width = m.widthPixels;
+                      height = m.heightPixels;
+
+                      if (floatBtn != null) {
+                          try { wm.removeView(floatBtn); } catch (Exception ignored) {}
+                      }
+
+                      floatBtn = new Button(this);
+                      floatBtn.setText("GAS");
+                      floatBtn.setBackgroundColor(Color.parseColor("#2E7D32"));
+                      floatBtn.setTextColor(Color.WHITE);
+                      floatBtn.setPadding(30, 15, 30, 15);
+
+                      WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                              WindowManager.LayoutParams.WRAP_CONTENT,
+                              WindowManager.LayoutParams.WRAP_CONTENT,
+                              WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                              WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                              PixelFormat.TRANSLUCENT);
+                      ovParams = params;
+                          params.gravity = Gravity.BOTTOM | Gravity.START;
+                      params.x = 10;
+                      params.y = 140;
+
+                      floatBtn.setOnClickListener(v -> {
+                          isRunning = !isRunning;
+                                  handler.removeCallbacksAndMessages(null);
+                                  setKeepAwake(isRunning);
+                          gen++;
+                          pendingId = -1;
+                          handler.removeCallbacks(botLoop);
+                          if (isRunning) {
+                              floatBtn.setText("BERHENTI");
+                              floatBtn.setBackgroundColor(Color.parseColor("#C62828"));
+                              inAdMode = false;
+                              gamePkg = "";
+                              lastClass = "";
+                              closeSweepIdx = 0;
+                              noOrbCount = 0;
+                              fallbackIdx = 0;
+                              lastLoopMs = System.currentTimeMillis();
+                                      lastSig = 0; sigSameSince = 0; recoverStage = 0; notGameSince = 0;
+                                      handler.post(botLoop);
+                                      handler.postDelayed(watchdog, 2000);
+                          } else {
+                              floatBtn.setText("GAS");
+                              floatBtn.setBackgroundColor(Color.parseColor("#2E7D32"));
+                          }
+                      });
+
+                      wm.addView(floatBtn, params);
+                      Toast.makeText(this, "Tombol GAS siap! Buka game dulu, baru tekan GAS.", Toast.LENGTH_LONG).show();
+                  } catch (Exception e) {
+                      Log.e(TAG, "overlay error", e);
+                      Toast.makeText(this, "Gagal membuat tombol: " + e.getMessage(), Toast.LENGTH_LONG).show();
+                  }
+              }
+
+              @Override
+              public void onDestroy() {
+                  super.onDestroy();
+                  isRunning = false;
+                  handler.removeCallbacksAndMessages(null);
+                  try { if (wl != null && wl.isHeld()) wl.release(); } catch (Throwable ignored) {}
+                  if (wm != null && floatBtn != null) {
+                      try { wm.removeView(floatBtn); } catch (Exception ignored) {}
+                  }
+              }
+
+              // ============================== LOOP ==============================
+
+              private final Runnable botLoop = new Runnable() {
+                  @Override
+                  public void run() {
+                      if (!isRunning) return;
+                      final int g = gen;
+                      final int id = ++cycleId;
+                          lastLoopMs = System.currentTimeMillis();
+                      pendingId = id;
+                      lastShotMs = System.currentTimeMillis();
+                      // Pengaman: kalau callback screenshot tidak pernah datang, lanjut tanpa gambar
+                      handler.postDelayed(() -> step(g, id, null), 3000);
+                      if (Build.VERSION.SDK_INT >= 30) {
+                          try {
+                              shot(g, id);
+                          } catch (Throwable t) {
+                              step(g, id, null);
+                          }
+                      } else {
+                          step(g, id, null);
+                      }
+                  }
+              };
+
+              @android.annotation.TargetApi(30)
+              private void shot(final int g, final int id) {
+                  takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+                      @Override
+                      public void onSuccess(ScreenshotResult result) {
+                          Bitmap bmp = null;
+                          try {
+                              HardwareBuffer hb = result.getHardwareBuffer();
+                              Bitmap hw = Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
+                              if (hw != null) {
+                                  bmp = hw.copy(Bitmap.Config.ARGB_8888, false);
+                                  hw.recycle();
+                              }
+                              hb.close();
+                          } catch (Throwable t) {
+                              Log.e(TAG, "bitmap error", t);
+                          }
+                          step(g, id, bmp);
+                      }
+
+                      @Override
+                      public void onFailure(int errorCode) {
+                          step(g, id, null);
+                      }
+                  });
+              }
+
+              private void step(int g, int id, Bitmap bmp) {
+                  if (g != gen || !isRunning || pendingId != id) {
+                      if (bmp != null) bmp.recycle();
+                      return;
+                  }
+                  pendingId = -1;
+                  long next = 700;
+                  try {
+                      next = doStep(bmp);
+                  } catch (Throwable t) {
+                      Log.e(TAG, "step error", t);
+                  }
+                  if (bmp != null) bmp.recycle();
+                  if (isRunning && g == gen) {
+                      handler.removeCallbacks(botLoop);
+                      handler.postDelayed(botLoop, next);
+                  }
+              }
+
+              private long doStep(Bitmap bmp) {
+                  long now = System.currentTimeMillis();
+                  if (bmp != null) {
+                      width = bmp.getWidth();
+                      height = bmp.getHeight();
+                  }
+
+                  AccessibilityNodeInfo root = getRootInActiveWindow();
+                  String pkg = (root != null && root.getPackageName() != null)
+                          ? root.getPackageName().toString().toLowerCase() : "";
+
+                  if (gamePkg.isEmpty() && isGameCandidate(pkg)) gamePkg = pkg;
+
+                  boolean adNow = isAdScreen(root, pkg);
+                  Log.d(TAG, "pkg=" + pkg + " game=" + gamePkg + " cls=" + lastClass
+                          + " adNow=" + adNow + " adMode=" + inAdMode + " shot=" + (bmp != null));
+
+                  // ---- ANTI-JEDA: game crash / keluar ke home -> buka lagi otomatis ----
+                  if (!gamePkg.isEmpty()) {
+                      boolean homeLike = pkg.contains("launcher") || pkg.contains(".home") || pkg.contains("systemui");
+                      if (!pkg.equals(gamePkg) && homeLike) {
+                          if (notGameSince == 0) notGameSince = now;
+                          if (now - notGameSince > 4000 && now - lastLaunchMs > 8000) {
+                              relaunchGame(now);
+                              return 2500;
+                          }
+                      } else {
+                          notGameSince = 0;
+                      }
+                  }
+
+                  // Play Store / browser terbuka karena iklan terklik -> kembali
+                  if (pkg.contains("vending") || pkg.contains("chrome") || pkg.contains("browser")) {
+                      if (!inAdMode) enterAd(now);
+                      performGlobalAction(GLOBAL_ACTION_BACK);
+                      return 1200;
+                  }
+
+                  if (!inAdMode) {
+                      // 1) Layar iklan muncul
+                      if (adNow) {
+                              enterAd(now);
+                              return 300;
+                      }
+
+                      // 2) Tombol hijau (Klaim dan sejenisnya): SELALU diprioritaskan
+                      if (bmp != null) {
+                          int[] green = findGreenButton(bmp);
+                          if (green != null) {
+                              Log.d(TAG, "KLAIM hijau di " + green[0] + "," + green[1]);
+                              tapOne(green[0], green[1]);
+                              // Klaim membuka iklan video -> anggap iklan sedang dimuat
+                              enterAd(now);
+                              return 1000;
+                          }
+                      }
+                      if (tryClickClaimButton(root)) {
+                          enterAd(now);
+                          return 1000;
+                      }
+
+                      stallCheck(bmp, now);
+
+                              // 3) Ketuk bola semua warna
+                      List<float[]> targets = new ArrayList<>();
+                      if (bmp != null) {
+                          List<int[]> orbs = findOrbs(bmp);
+                          Log.d(TAG, "orb terdeteksi: " + orbs.size());
+                          if (orbs.isEmpty()) noOrbCount++; else noOrbCount = 0;
+                          int n = Math.min(4, orbs.size());
+                          for (int i = 0; i < n; i++) {
+                              int[] p = orbs.get(rnd.nextInt(orbs.size()));
+                              targets.add(new float[]{p[0], p[1]});
+                          }
+                      }
+                      if (targets.isEmpty()) {
+                          for (int i = 0; i < 3; i++) {
+                              float[] pt = orbGrid[fallbackIdx % orbGrid.length];
+                              fallbackIdx++;
+                              targets.add(new float[]{width * pt[0], height * pt[1]});
+                          }
+                      }
+                      // Ada penghalang tanpa tombol hijau terdeteksi? Tetap ketuk posisi Klaim
+                      if (noOrbCount >= 3 || (bmp == null && fallbackIdx % 6 < 3)) {
+                          targets.add(new float[]{width * 0.50f, height * 0.61f});
+                      }
+                      tapMany(targets);
+                      return 650;
+                  }
+
+                  // ---------------- MODE IKLAN ----------------
+                  // Tidak ada timer buta: iklan ditutup HANYA saat tombol tutupnya benar-benar muncul.
+                  long el = now - adStartMs;
+                  dumpTree(root, now);
+                  int[] appeared = (bmp != null) ? findAppearedButton(bmp, now) : null;
+
+                  // Dialog "tutup video? hadiah hilang" -> pilih lanjut menonton, jangan tutup
+                  if (clickByLabel(root, RESUME_LABELS)) {
+                      noCloseUntil = now + 10000;
+                      glyphStreak = 0;
+                      lastGlyph = null;
+                      return 1500;
+                  }
+
+                  // Sudah kembali ke game?
+                  long sinceClose = closeTapMs > 0 ? now - closeTapMs : -1;
+                  if (!adNow && (sinceClose >= 1200 || el >= 10000)) {
+                      exitAd();
+                      return 450;
+                  }
+                  // Cadangan kalau nama kelas iklan "nyangkut": latar biru mangkuk terlihat lagi
+                  if (el >= 12000 && bmp != null && pkg.equals(gamePkg) && gameVisible(bmp)) {
+                      lastClass = "";
+                      exitAd();
+                      return 450;
+                  }
+
+                  if (now >= noCloseUntil && now - closeTapMs > 900) {
+                      // 0) Tombol tutup berlabel (X, close, skip, tutup, panah -> dll, atau id ...close...): langsung ketuk
+                              int[] lc = findLabeledClose(root, 0);
+                              if (lc != null) {
+                                  Log.d(TAG, "tutup berlabel di " + lc[0] + "," + lc[1]);
+                                  tapOne(lc[0], lc[1]);
+                                  closeTapMs = now;
+                                  resetHist(now);
+                                  glyphStreak = 0;
+                                  lastGlyph = null;
+                                  return 700;
+                              }
+                              // a) Tombol kecil di pojok: dari struktur tampilan (node) dulu, lalu dari warna
+                      //    (simbol putih di lingkaran gelap: X, panah >, dll).
+                      //    Harus tampak sama di 2 siklus berturut-turut supaya angka hitung mundur tidak ikut terketuk.
+                      int[] cand = findCornerClickable(root);
+                      String src = "node";
+                      if (cand == null && bmp != null) {
+                          cand = findCloseGlyph(bmp);
+                          src = "warna";
+                      }
+                      if (cand == null && appeared != null) {
+                          cand = appeared;          // sudah terbukti diam >1 detik, langsung ketuk
+                          src = "muncul";
+                      }
+                      if (cand != null) {
+                          if (sameGlyph(cand, lastGlyph)) glyphStreak++; else glyphStreak = 1;
+                          lastGlyph = cand;
+                          Log.d(TAG, "tombol tutup (" + src + ") di " + cand[0] + "," + cand[1] + " streak=" + glyphStreak);
+                          if (glyphStreak >= 2 || "muncul".equals(src)) {
+                              tapOne(cand[0], cand[1]);
+                              closeTapMs = now;
+                              resetHist(now);
+                              glyphStreak = 0;
+                              lastGlyph = null;
+                              return 1000;
+                          }
+                          return 350;
+                      } else {
+                          glyphStreak = 0;
+                          lastGlyph = null;
+                      }
+                      // b) Tombol tutup yang punya teks / deskripsi (X, Close, Tutup, Skip, Selesai)
+                      if (tryClickAdClose(root)) {
+                          closeTapMs = now;
+                          resetHist(now);
+                          return 1000;
+                      }
+                  }
+
+                  // c) Jaring pengaman terakhir kalau iklan benar-benar tidak punya tombol yang terdeteksi
+                  if (el >= 20000 && now >= noCloseUntil) {
+                      float[] pt = closeCornerPoints[closeSweepIdx % closeCornerPoints.length];
+                      tapOne(width * pt[0], height * pt[1]);
+                      closeSweepIdx++;
+                      if (el >= 40000 && closeSweepIdx % 4 == 0) performGlobalAction(GLOBAL_ACTION_BACK);
+                  }
+                  if (el >= 100000) {
+                      lastClass = "";
+                      exitAd();
+                      return 450;
+                  }
+                  return 350;
+              }
+
+              private void enterAd(long now) {
+                  inAdMode = true;
+                  adStartMs = now;
+                  closeSweepIdx = 0;
+                  closeTapMs = 0;
+                  noCloseUntil = 0;
+                  glyphStreak = 0;
+                  lastGlyph = null;
+                  resetHist(now);
+              }
+
+              private void exitAd() {
+                  inAdMode = false;
+                  closeSweepIdx = 0;
+                  noOrbCount = 0;
+              }
+
+              private boolean isGameCandidate(String pkg) {
+                  if (pkg.isEmpty()) return false;
+                  if (pkg.equals(getPackageName())) return false;
+                  String[] bad = {"systemui", "launcher", ".home", "inputmethod", "settings",
+                          "vending", "chrome", "browser", "permissioncontroller"};
+                  for (String b : bad) if (pkg.contains(b)) return false;
+                  return true;
+              }
+
+              // ============================ DETEKSI WARNA ============================
+
+              // Tombol hijau lebar (Klaim). Mengembalikan titik tengahnya atau null.
+              private int[] findGreenButton(Bitmap bmp) {
+                  int W = bmp.getWidth(), H = bmp.getHeight();
+                  int step = Math.max(4, W / 120);
+                  int n = 0;
+                  long sx = 0, sy = 0;
+                  int minX = W, maxX = -1, minY = H, maxY = -1;
+                  for (int y = (int) (H * 0.25f); y < (int) (H * 0.92f); y += step) {
+                      for (int x = (int) (W * 0.10f); x < (int) (W * 0.90f); x += step) {
+                          int c = bmp.getPixel(x, y);
+                          int r = Color.red(c), g = Color.green(c), b = Color.blue(c);
+                          if (g >= 140 && g - r >= 45 && g - b >= 35) {
+                              n++;
+                              sx += x;
+                              sy += y;
+                              if (x < minX) minX = x;
+                              if (x > maxX) maxX = x;
+                              if (y < minY) minY = y;
+                              if (y > maxY) maxY = y;
+                          }
+                      }
+                  }
+                  if (n < 40) return null;
+                  int bw = maxX - minX;
+                  int bh = maxY - minY + step;
+                  if (bw < bh) return null; // tombol itu lebar, bukan tinggi
+                  return new int[]{(int) (sx / n), (int) (sy / n)};
+              }
+
+              // Titik-titik bola berwarna (ungu, pink, merah, biru, dll) di area mangkuk.
+              private List<int[]> findOrbs(Bitmap bmp) {
+                  List<int[]> out = new ArrayList<>();
+                  int W = bmp.getWidth(), H = bmp.getHeight();
+                  for (float fy = 0.44f; fy <= 0.78f; fy += 0.025f) {
+                      for (float fx = 0.10f; fx <= 0.92f; fx += 0.035f) {
+                          int x = (int) (W * fx), y = (int) (H * fy);
+                          if (isOrbColor(bmp.getPixel(x, y))) out.add(new int[]{x, y});
+                      }
+                  }
+                  return out;
+              }
+
+              private boolean isOrbColor(int c) {
+                  float[] hsv = new float[3];
+                  Color.colorToHSV(c, hsv);
+                  float h = hsv[0], s = hsv[1], v = hsv[2];
+                  if (v < 0.60f) return false;                    // gelap: dinding / popup redup
+                  boolean bgHue = h >= 190f && h <= 255f;         // biru muda = latar mangkuk
+                  return s >= (bgHue ? 0.65f : 0.50f);
+              }
+
+              // Simbol putih kecil (X, panah >, dll) di dalam lingkaran gelap pada pojok atas layar iklan.
+              // Mengembalikan {cx, cy, lebar, tinggi, jumlahPiksel} atau null.
+              private int[] findCloseGlyph(Bitmap bmp) {
+                  int[] a = findGlyph(bmp, true);
+                  return a != null ? a : findGlyph(bmp, false);
+              }
+
+              private int[] findGlyph(Bitmap bmp, boolean lightGlyph) {
+                  final int W = bmp.getWidth(), H = bmp.getHeight();
+                  final int s = 2;
+                  int[][] regions = {
+                      {(int) (W * 0.72f), 0, W, (int) (H * 0.22f)},                 // kanan atas
+                      {0, 0, (int) (W * 0.28f), (int) (H * 0.22f)},                 // kiri atas
+                      {(int) (W * 0.72f), (int) (H * 0.85f), W, H},                 // kanan bawah
+                      {0, (int) (H * 0.85f), (int) (W * 0.28f), H}                  // kiri bawah
+                  };
+                  for (int[] rg : regions) {
+                      int x0 = rg[0], y0 = rg[1];
+                      int cols = (rg[2] - x0) / s, rows = (rg[3] - y0) / s;
+                      if (cols <= 0 || rows <= 0) continue;
+                      boolean[] mask = new boolean[cols * rows];
+                      for (int r = 0; r < rows; r++) {
+                          for (int c = 0; c < cols; c++) {
+                              int px = bmp.getPixel(x0 + c * s, y0 + r * s);
+                              mask[r * cols + c] = lightGlyph
+                                            ? Math.min(Color.red(px), Math.min(Color.green(px), Color.blue(px))) >= 200
+                                            : Math.max(Color.red(px), Math.max(Color.green(px), Color.blue(px))) <= 70;
+                          }
+                      }
+                      boolean[] seen = new boolean[cols * rows];
+                      int[] stack = new int[cols * rows];
+                      for (int i = 0; i < cols * rows; i++) {
+                          if (!mask[i] || seen[i]) continue;
+                          int sp = 0;
+                          stack[sp++] = i;
+                          seen[i] = true;
+                          int n = 0, minC = cols, maxC = -1, minR = rows, maxR = -1;
+                          while (sp > 0) {
+                              int cur = stack[--sp];
+                              int cr = cur / cols, cc = cur % cols;
+                              n++;
+                              if (cc < minC) minC = cc;
+                              if (cc > maxC) maxC = cc;
+                              if (cr < minR) minR = cr;
+                              if (cr > maxR) maxR = cr;
+                              for (int dr = -1; dr <= 1; dr++) {
+                                  for (int dc = -1; dc <= 1; dc++) {
+                                      int nr = cr + dr, nc = cc + dc;
+                                      if (nr < 0 || nr >= rows || nc < 0 || nc >= cols) continue;
+                                      int ni = nr * cols + nc;
+                                      if (mask[ni] && !seen[ni]) {
+                                          seen[ni] = true;
+                                          stack[sp++] = ni;
+                                      }
+                                  }
+                              }
+                          }
+                          int w = (maxC - minC + 1) * s, h = (maxR - minR + 1) * s;
+                          if (w < 0.012f * W || w > 0.075f * W || h < 0.012f * W || h > 0.075f * W) continue;
+                          if ((float) (n * s * s) / (w * h) > 0.75f) continue;   // bukan blok penuh
+                          float ar = (float) w / h;
+                          if (ar < 0.4f || ar > 2.5f) continue;
+
+                          int cx = x0 + ((minC + maxC) / 2) * s + s / 2;
+                          int cy = y0 + ((minR + maxR) / 2) * s + s / 2;
+                          int m = Math.max(w, h);
+
+                          // Lingkaran di sekitar simbol harus gelap
+                          double R = 0.60 * m + 3;
+                          int dark = 0;
+                          for (int k = 0; k < 16; k++) {
+                              double a = Math.toRadians(22.5 + k * 22.5);
+                              int px = (int) (cx + R * Math.cos(a)), py = (int) (cy + R * Math.sin(a));
+                              if (px < 0 || px >= W || py < 0 || py >= H) continue;
+                              int c = bmp.getPixel(px, py);
+                              double lum = 0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c);
+                              if (lightGlyph ? lum < 95 : lum > 150) dark++;
+                          }
+                          if (dark < 14) continue;
+
+                          // Tidak boleh ada putih lain di sekitarnya (itu teks, bukan tombol)
+                          double RR = 1.4 * m;
+                          int tot = 0, other = 0;
+                          for (int yy = (int) (cy - RR); yy <= cy + RR; yy += s) {
+                              for (int xx = (int) (cx - RR); xx <= cx + RR; xx += s) {
+                                  if (xx < 0 || xx >= W || yy < 0 || yy >= H) continue;
+                                  double dx = xx - cx, dy = yy - cy;
+                                  if (dx * dx + dy * dy > RR * RR) continue;
+                                  tot++;
+                                  int c = bmp.getPixel(xx, yy);
+                                  boolean white = lightGlyph
+                                                ? Math.min(Color.red(c), Math.min(Color.green(c), Color.blue(c))) >= 200
+                                                : Math.max(Color.red(c), Math.max(Color.green(c), Color.blue(c))) <= 70;
+                                  boolean inGlyph = Math.abs(dx) <= w / 2.0 + 2 && Math.abs(dy) <= h / 2.0 + 2;
+                                  if (white && !inGlyph) other++;
+                              }
+                          }
+                          if (tot > 0 && (float) other / tot > 0.04f) continue;
+
+                          return new int[]{cx, cy, w, h, n};
+                      }
+                  }
+                  return null;
+              }
+
+              // Tombol kecil yang bisa diklik di pojok layar (tanpa harus punya teks "close").
+              // Mengembalikan {cx, cy, lebar, tinggi, 0} atau null. Pojok kanan atas didahulukan.
+              private int[] findCornerClickable(AccessibilityNodeInfo root) {
+                  List<int[]> out = new ArrayList<>();
+                  collectCornerClickable(root, out, 0);
+                  int[] best = null;
+                  int bestScore = -1;
+                  for (int[] c : out) {
+                      int score = (c[1] < height * 0.25f ? 2 : 0) + (c[0] > width * 0.5f ? 1 : 0);
+                      if (score > bestScore) {
+                          bestScore = score;
+                          best = c;
+                      }
+                  }
+                  return best;
+              }
+
+              private void collectCornerClickable(AccessibilityNodeInfo n, List<int[]> out, int depth) {
+                  if (n == null || depth > 14) return;
+                  if (n.isClickable() && n.isEnabled() && n.isVisibleToUser()) {
+                      String lab = labelOf(n);
+                      Rect r = new Rect();
+                      n.getBoundsInScreen(r);
+                      int w = r.width(), h = r.height();
+                      boolean small = w >= 0.03f * width && w <= 0.16f * width
+                              && h >= 0.03f * width && h <= 0.16f * width;
+                      boolean corner = (r.centerX() < 0.25f * width || r.centerX() > 0.75f * width)
+                              && (r.centerY() < 0.20f * height || r.centerY() > 0.88f * height);
+                      if (small && corner && lab.length() <= 3 && !isBadLabel(lab)) {
+                          out.add(new int[]{r.centerX(), r.centerY(), w, h, 0});
+                      }
+                  }
+                  for (int i = 0; i < n.getChildCount(); i++) collectCornerClickable(n.getChild(i), out, depth + 1);
+              }
+
+              private boolean isBadLabel(String lab) {
+                  String[] bad = {"adchoices", "ad choices", "info", "mute", "sound", "volume",
+                          "suara", "bisukan", "play", "pause", "replay", "install", "pasang"};
+                  for (String b : bad) if (lab.contains(b)) return true;
+                  return false;
+              }
+
+              // Catat isi layar iklan ke logcat (tag OQ) tiap 5 detik, untuk diagnosa
+              private void dumpTree(AccessibilityNodeInfo root, long now) {
+                  if (root == null || now - lastDumpMs < 5000) return;
+                  lastDumpMs = now;
+                  Log.d(TAG, "---- isi layar iklan ----");
+                  dumpNode(root, 0, new int[]{0});
+              }
+
+              private void dumpNode(AccessibilityNodeInfo n, int depth, int[] count) {
+                  if (n == null || count[0] >= 60 || depth > 14) return;
+                  String lab = labelOf(n);
+                  if (!lab.isEmpty() || n.isClickable()) {
+                      Rect r = new Rect();
+                      n.getBoundsInScreen(r);
+                      count[0]++;
+                      String cls = n.getClassName() != null ? n.getClassName().toString() : "?";
+                      cls = cls.substring(cls.lastIndexOf('.') + 1);
+                      Log.d(TAG, "N " + cls + " [" + lab + "] klik=" + n.isClickable() + " " + r.toShortString());
+                  }
+                  for (int i = 0; i < n.getChildCount(); i++) dumpNode(n.getChild(i), depth + 1, count);
+              }
+
+              // Layar berubah di mode iklan -> cek sekarang juga, tidak menunggu putaran berikutnya
+              private void nudge() {
+                  long now = System.currentTimeMillis();
+                  if (pendingId != -1) return;               // siklus sedang berjalan
+                  if (now - lastNudgeMs < 600) return;
+                  lastNudgeMs = now;
+                  long wait = Math.max(50, 450 - (now - lastShotMs));   // jeda minimal antar screenshot
+                  handler.removeCallbacks(botLoop);
+                  handler.postDelayed(botLoop, wait);
+              }
+
+              private void resetHist(long now) {
+                  cornerHist.clear();
+                  lastHistMs = now;
+              }
+
+              private boolean near(int a, int b) {
+                  return Math.abs(Color.red(a) - Color.red(b)) <= ATOL
+                          && Math.abs(Color.green(a) - Color.green(b)) <= ATOL
+                          && Math.abs(Color.blue(a) - Color.blue(b)) <= ATOL;
+              }
+
+              // Pojok atas kanan lalu kiri
+              private int[][] appearRegions(int W, int H) {
+                  return new int[][]{
+                      {(int) (W * 0.70f), 0, W, (int) (H * 0.20f)},
+                      {0, 0, (int) (W * 0.30f), (int) (H * 0.20f)},
+                                {(int) (W * 0.70f), (int) (H * 0.85f), W, H},
+                                {0, (int) (H * 0.85f), (int) (W * 0.30f), H}
+                  };
+              }
+
+              // Mencari benda kecil yang BARU muncul di pojok atas lalu diam (X, panah, lingkaran, bentuk apa pun).
+              // Cara kerja: bandingkan 3 frame terakhir (harus sama = diam, jarak >= 0.6 dtk sehingga angka
+              // hitung mundur yang berganti tiap detik tidak lolos) dengan frame paling lama (harus beda = baru).
+              // Layar yang berubah total (transisi) ditolak karena areanya terlalu besar.
+              private int[] findAppearedButton(Bitmap bmp, long now) {
+                  final int W = bmp.getWidth(), H = bmp.getHeight();
+                  if (W != histW || H != histH) {
+                      cornerHist.clear();
+                      histW = W;
+                      histH = H;
+                  }
+                  if (now - lastHistMs < 550) return null;
+                  lastHistMs = now;
+
+                  int[][] regs = appearRegions(W, H);
+                  int[][] cur = new int[4][];
+                  for (int k = 0; k < 4; k++) {
+                      int x0 = regs[k][0], y0 = regs[k][1];
+                      int cols = (regs[k][2] - x0) / AS, rows = (regs[k][3] - y0) / AS;
+                      int[] a = new int[cols * rows];
+                      for (int r = 0; r < rows; r++) {
+                          for (int c = 0; c < cols; c++) a[r * cols + c] = bmp.getPixel(x0 + c * AS, y0 + r * AS);
+                      }
+                      cur[k] = a;
+                  }
+                  cornerHist.add(0, cur);
+                  while (cornerHist.size() > 8) cornerHist.remove(cornerHist.size() - 1);
+                  if (cornerHist.size() < 4) return null;
+
+                  int[][] t1 = cornerHist.get(1), t2 = cornerHist.get(2), base = cornerHist.get(cornerHist.size() - 1);
+                  for (int k = 0; k < 4; k++) {
+                      int x0 = regs[k][0], y0 = regs[k][1];
+                      int cols = (regs[k][2] - x0) / AS, rows = (regs[k][3] - y0) / AS;
+                      int n = cols * rows;
+                      if (cur[k].length != n || base[k].length != n) continue;
+                      boolean[] flag = new boolean[n];
+                      int fl = 0;
+                      for (int i = 0; i < n; i++) {
+                          if (near(cur[k][i], t1[k][i]) && near(t1[k][i], t2[k][i]) && !near(cur[k][i], base[k][i])) {
+                              flag[i] = true;
+                              fl++;
+                          }
+                      }
+                      if (fl == 0 || fl > 0.35f * n) continue;   // tidak ada / transisi layar penuh
+
+                      boolean[] d = new boolean[n];
+                      for (int i = 0; i < n; i++) {
+                          if (!flag[i]) continue;
+                          int r = i / cols, c = i % cols;
+                          for (int dr = -1; dr <= 1; dr++) {
+                              for (int dc = -1; dc <= 1; dc++) {
+                                  int rr = r + dr, cc = c + dc;
+                                  if (rr >= 0 && rr < rows && cc >= 0 && cc < cols) d[rr * cols + cc] = true;
+                              }
+                          }
+                      }
+                      boolean[] seen = new boolean[n];
+                      int[] stack = new int[n];
+                      for (int i = 0; i < n; i++) {
+                          if (!d[i] || seen[i]) continue;
+                          int sp = 0;
+                          stack[sp++] = i;
+                          seen[i] = true;
+                          int n0 = 0, minC = cols, maxC = -1, minR = rows, maxR = -1;
+                          while (sp > 0) {
+                              int cu = stack[--sp];
+                              int r = cu / cols, c = cu % cols;
+                              if (flag[cu]) n0++;
+                              if (c < minC) minC = c;
+                              if (c > maxC) maxC = c;
+                              if (r < minR) minR = r;
+                              if (r > maxR) maxR = r;
+                              for (int dr = -1; dr <= 1; dr++) {
+                                  for (int dc = -1; dc <= 1; dc++) {
+                                      int rr = r + dr, cc = c + dc;
+                                      if (rr < 0 || rr >= rows || cc < 0 || cc >= cols) continue;
+                                      int ni = rr * cols + cc;
+                                      if (d[ni] && !seen[ni]) {
+                                          seen[ni] = true;
+                                          stack[sp++] = ni;
+                                      }
+                                  }
+                              }
+                          }
+                          int w = (maxC - minC + 1) * AS, h = (maxR - minR + 1) * AS;
+                          if (n0 < 5) continue;
+                          if (w < 0.025f * W || w > 0.17f * W || h < 0.025f * W || h > 0.17f * W) continue;
+                          float ar = (float) w / h;
+                          if (ar < 0.3f || ar > 3.3f) continue;
+                          int cx = x0 + ((minC + maxC) / 2) * AS;
+                          int cy = y0 + ((minR + maxR) / 2) * AS;
+                          return new int[]{cx, cy, w, h, 0};
+                      }
+                  }
+                  return null;
+              }
+
+              private boolean sameGlyph(int[] a, int[] b) {
+                  if (a == null || b == null) return false;
+                  return Math.abs(a[0] - b[0]) <= 12 && Math.abs(a[1] - b[1]) <= 12
+                          && Math.abs(a[2] - b[2]) <= 4 && Math.abs(a[3] - b[3]) <= 4
+                          && Math.abs(a[4] - b[4]) * 100 <= 15 * Math.max(a[4], b[4]);
+              }
+
+              // Latar biru muda di leher mangkuk = layar game Orb Quest sedang terlihat (tanpa popup)
+              private boolean gameVisible(Bitmap bmp) {
+                  float[][] pts = {{0.50f, 0.26f}, {0.50f, 0.30f}, {0.46f, 0.34f}, {0.54f, 0.34f}, {0.50f, 0.22f}};
+                  int ok = 0;
+                  float[] hsv = new float[3];
+                  for (float[] p : pts) {
+                      Color.colorToHSV(bmp.getPixel((int) (bmp.getWidth() * p[0]), (int) (bmp.getHeight() * p[1])), hsv);
+                      if (hsv[0] >= 190f && hsv[0] <= 250f && hsv[1] >= 0.25f && hsv[1] <= 0.55f && hsv[2] >= 0.85f) ok++;
+                  }
+                  return ok >= 3;
+              }
+
+              private boolean clickByLabel(AccessibilityNodeInfo node, String[] labels) {
+                  if (node == null) return false;
+                  String l = labelOf(node).trim();
+                  for (String x : labels) {
+                      if (l.equals(x)) {
+                          Rect r = new Rect();
+                          node.getBoundsInScreen(r);
+                          if (r.width() > 0 && r.height() > 0) {
+                              if (node.isClickable()) node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                              tapOne(r.centerX(), r.centerY());
+                              return true;
+                          }
+                      }
+                  }
+                  for (int i = 0; i < node.getChildCount(); i++) {
+                      if (clickByLabel(node.getChild(i), labels)) return true;
+                  }
+                  return false;
+              }
+
+              // ============================ NODE (TEKS) ============================
+
+              private boolean tryClickClaimButton(AccessibilityNodeInfo node) {
+                  if (node == null) return false;
+                  String label = labelOf(node);
+                  if (label.contains("klaim") || label.equals("claim")) {
+                      Rect r = new Rect();
+                      node.getBoundsInScreen(r);
+                      if (r.width() > 0 && r.height() > 0) {
+                          tapOne(r.centerX(), r.centerY());
+                          return true;
+                      }
+                  }
+                  for (int i = 0; i < node.getChildCount(); i++) {
+                      if (tryClickClaimButton(node.getChild(i))) return true;
+                  }
+                  return false;
+              }
+
+              private boolean isAdScreen(AccessibilityNodeInfo node, String pkg) {
+                  if (node == null) {
+                      return classLooksLikeAd();
+                  }
+                  if (classLooksLikeAd()) return true;
+                  if (!gamePkg.isEmpty() && !pkg.isEmpty() && !pkg.equals(gamePkg)
+                          && !pkg.contains("systemui")) {
+                      return true;
+                  }
+                  return textLooksLikeAd(node);
+              }
+
+              private boolean classLooksLikeAd() {
+                  String c = lastClass.toLowerCase();
+                  for (String h : AD_CLASS_HINTS) if (c.contains(h)) return true;
+                  return false;
+              }
+
+              private boolean textLooksLikeAd(AccessibilityNodeInfo node) {
+                  if (node == null) return false;
+                  String s = labelOf(node);
+                  if (s.contains("skip ad") || s.contains("close ad") || s.contains("learn more")
+                          || s.contains("pelajari lebih lanjut") || s.contains("rewarded")
+                          || s.contains("google play")) {
+                      return true;
+                  }
+                  for (int i = 0; i < node.getChildCount(); i++) {
+                      if (textLooksLikeAd(node.getChild(i))) return true;
+                  }
+                  return false;
+              }
+
+              private boolean tryClickAdClose(AccessibilityNodeInfo node) {
+                  if (node == null) return false;
+                  String label = labelOf(node).trim();
+                  if (label.equals("x") || label.equals("\u00d7") || label.equals("\u2715") || label.equals("\u2716")
+                          || label.equals("close") || label.equals("tutup") || label.equals("skip")
+                          || label.equals("lewati") || label.equals("dismiss") || label.equals("done")
+                          || label.equals("selesai") || label.contains("close ad") || label.contains("skip ad")
+                          || label.contains("tutup iklan")) {
+                      Rect r = new Rect();
+                      node.getBoundsInScreen(r);
+                      if (r.centerX() > 0 && r.centerY() > 0 && r.centerY() < (height * 0.30f)) {
+                          if (node.isClickable()) node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                          tapOne(r.centerX(), r.centerY());
+                          return true;
+                      }
+                  }
+                  for (int i = 0; i < node.getChildCount(); i++) {
+                      if (tryClickAdClose(node.getChild(i))) return true;
+                  }
+                  return false;
+              }
+
+              private String labelOf(AccessibilityNodeInfo node) {
+                  CharSequence t = node.getText();
+                  CharSequence d = node.getContentDescription();
+                  return ((t != null ? t.toString() : "") + " " + (d != null ? d.toString() : "")).toLowerCase().trim();
+              }
+
+              // ============================== ANTI-JEDA & CLOSE CEPAT ==============================
+
+              private void setKeepAwake(boolean on) {
+                  try {
+                      if (ovParams != null && floatBtn != null && wm != null) {
+                          if (on) ovParams.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+                          else ovParams.flags &= ~WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+                          wm.updateViewLayout(floatBtn, ovParams);
+                      }
+                      if (on) {
+                          if (wl == null) {
+                              PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
+                              wl = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "OQ:bot");
+                              wl.setReferenceCounted(false);
+                          }
+                          if (!wl.isHeld()) wl.acquire(6 * 60 * 60 * 1000L);
+                      } else if (wl != null && wl.isHeld()) {
+                          wl.release();
+                      }
+                  } catch (Throwable t) {
+                      Log.e(TAG, "keepAwake error", t);
+                  }
+              }
+
+              // Penjaga: kalau loop bot mati / macet > 6 detik, hidupkan lagi (hanya saat ON)
+              private final Runnable watchdog = new Runnable() {
+                  @Override
+                  public void run() {
+                      if (!isRunning) return;
+                      long now = System.currentTimeMillis();
+                      if (now - lastLoopMs > 6000) {
+                          Log.d(TAG, "watchdog: loop macet, restart");
+                          gen++;
+                          pendingId = -1;
+                          handler.removeCallbacks(botLoop);
+                          lastLoopMs = now;
+                          handler.post(botLoop);
+                      }
+                      handler.postDelayed(this, 2000);
+                  }
+              };
+
+              private void relaunchGame(long now) {
+                  lastLaunchMs = now;
+                  notGameSince = 0;
+                  lastClass = "";
+                  lastSig = 0;
+                  sigSameSince = now;
+                  recoverStage = 0;
+                  exitAd();
+                  try {
+                      Intent i = getPackageManager().getLaunchIntentForPackage(gamePkg);
+                      if (i != null) {
+                          i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
+                          startActivity(i);
+                          Log.d(TAG, "buka ulang game: " + gamePkg);
+                      } else {
+                          performGlobalAction(GLOBAL_ACTION_BACK);
+                      }
+                  } catch (Throwable t) {
+                      Log.e(TAG, "relaunch error", t);
+                  }
+              }
+
+              // Sidik jari layar kasar (tidak sensitif noise kecil)
+              private long screenSig(Bitmap bmp) {
+                  int W = bmp.getWidth(), H = bmp.getHeight();
+                  long h = 1125899906842597L;
+                  for (int j = 1; j <= 24; j++) {
+                      for (int i = 1; i <= 14; i++) {
+                          int c = bmp.getPixel(W * i / 15, H * j / 25);
+                          int q = ((Color.red(c) >> 5) << 6) | ((Color.green(c) >> 5) << 3) | (Color.blue(c) >> 5);
+                          h = 31 * h + q;
+                      }
+                  }
+                  return h == 0 ? 1 : h;
+              }
+
+              // Layar game diam lama (bug / macet) -> naik tahap: ketuk, sapu pojok, BACK, buka ulang game
+              private void stallCheck(Bitmap bmp, long now) {
+                  if (bmp == null) return;
+                  long sig = screenSig(bmp);
+                  if (lastSig == 0 || sig != lastSig) {
+                      lastSig = sig;
+                      sigSameSince = now;
+                      recoverStage = 0;
+                      return;
+                  }
+                  long still = now - sigSameSince;
+                  int want = still > 60000 ? 4 : still > 30000 ? 3 : still > 16000 ? 2 : still > 8000 ? 1 : 0;
+                  if (want <= recoverStage || now - lastRecoverMs < 4000) return;
+                  recoverStage = want;
+                  lastRecoverMs = now;
+                  Log.d(TAG, "STALL " + still + "ms -> tahap " + want);
+                  List<float[]> pts = new ArrayList<>();
+                  if (want == 1) {
+                      pts.add(new float[]{width * 0.50f, height * 0.61f});
+                      pts.add(new float[]{width * 0.50f, height * 0.50f});
+                      tapMany(pts);
+                  } else if (want == 2) {
+                      for (float[] pt : closeCornerPoints) pts.add(new float[]{width * pt[0], height * pt[1]});
+                      tapMany(pts);
+                  } else if (want == 3) {
+                      performGlobalAction(GLOBAL_ACTION_BACK);
+                  } else {
+                      if (!gamePkg.isEmpty()) relaunchGame(now);
+                      sigSameSince = now;
+                      recoverStage = 0;
+                  }
+              }
+
+              // Jalur cepat: dipanggil tiap event layar berubah, TANPA menunggu screenshot
+              private void fastClose() {
+                  long now = System.currentTimeMillis();
+                  if (now - lastFastMs < 120 || now - closeTapMs < 900 || now < noCloseUntil) return;
+                  lastFastMs = now;
+                  try {
+                      AccessibilityNodeInfo root = getRootInActiveWindow();
+                      if (root == null) return;
+                      int[] c = findLabeledClose(root, 0);
+                      if (c != null) {
+                          Log.d(TAG, "FAST tutup di " + c[0] + "," + c[1]);
+                          tapOne(c[0], c[1]);
+                          closeTapMs = now;
+                          resetHist(now);
+                          glyphStreak = 0;
+                          lastGlyph = null;
+                      }
+                  } catch (Throwable t) {
+                      Log.e(TAG, "fastClose error", t);
+                  }
+              }
+
+              private boolean isCloseLabel(String l) {
+                  l = l.trim();
+                  if (l.isEmpty()) return false;
+                  String[] exact = {"x", "\u00d7", "\u2715", "\u2716", "\u2573", "\u2192", "\u279c", "\u2794", "\u27a1",
+                          "\u203a", ">", ">>", "close", "tutup", "skip", "lewati", "dismiss", "done", "selesai"};
+                  for (String e : exact) if (l.equals(e)) return true;
+                  if (l.contains("close ad") || l.contains("skip ad") || l.contains("tutup iklan")) return true;
+                  return l.length() <= 14 && (l.contains("skip") || l.contains("lewati")
+                          || l.contains("close") || l.contains("tutup"));
+              }
+
+              // Cari tombol tutup dari label ATAU id view (close/skip/dismiss) di bagian atas / bawah layar
+              private int[] findLabeledClose(AccessibilityNodeInfo n, int depth) {
+                  if (n == null || depth > 18) return null;
+                  Rect r = new Rect();
+                  n.getBoundsInScreen(r);
+                  if (n.isVisibleToUser() && r.width() > 0 && r.height() > 0) {
+                      String lab = labelOf(n);
+                      String id = n.getViewIdResourceName() != null ? n.getViewIdResourceName().toLowerCase() : "";
+                      boolean byId = id.contains("close") || id.contains("skip") || id.contains("dismiss");
+                      if ((isCloseLabel(lab) || byId) && !isBadLabel(lab)
+                              && r.width() <= 0.5f * width && r.height() <= 0.2f * height
+                              && (r.centerY() < 0.30f * height || r.centerY() > 0.85f * height)) {
+                          return new int[]{r.centerX(), r.centerY(), r.width(), r.height(), 0};
+                      }
+                  }
+                  for (int i = 0; i < n.getChildCount(); i++) {
+                      int[] f = findLabeledClose(n.getChild(i), depth + 1);
+                      if (f != null) return f;
+                  }
+                  return null;
+              }
+
+              // ============================== GESTURE ==============================
+
+              private void tapOne(float x, float y) {
+                  List<float[]> l = new ArrayList<>();
+                  l.add(new float[]{x, y});
+                  tapMany(l);
+              }
+
+              // Beberapa ketukan berurutan dalam satu gesture (tiap ketukan 50 ms, jeda 110 ms)
+              private void tapMany(List<float[]> pts) {
+                  if (pts.isEmpty() || Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return;
+                  GestureDescription.Builder b = new GestureDescription.Builder();
+                  int n = Math.min(pts.size(), GestureDescription.getMaxStrokeCount());
+                  long t = 0;
+                  for (int i = 0; i < n; i++) {
+                      float x = Math.max(1f, Math.min(pts.get(i)[0], width - 1f));
+                      float y = Math.max(1f, Math.min(pts.get(i)[1], height - 1f));
+                      Path p = new Path();
+                      p.moveTo(x, y);
+                      b.addStroke(new GestureDescription.StrokeDescription(p, t, 50));
+                      t += 110;
+                  }
+                  dispatchGesture(b.build(), null, null);
+              }
+
+              @Override
+              public void onAccessibilityEvent(AccessibilityEvent event) {
+                  if (event == null) return;
+                  CharSequence p = event.getPackageName();
+                  if (p != null && p.toString().equals(getPackageName())) return;
+                  int t = event.getEventType();
+                  if (t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED && event.getClassName() != null) {
+                      lastClass = event.getClassName().toString();
+                  }
+                  boolean adish = isRunning && (inAdMode || classLooksLikeAd());
+                          if (adish && (t == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                          || t == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                          || t == AccessibilityEvent.TYPE_WINDOWS_CHANGED)) {
+                      fastClose();
+                              nudge();
+                  }
+              }
+
+              @Override
+              public void onInterrupt() {}
+          }
+          EOF
+
+          curl -fL https://services.gradle.org/distributions/gradle-8.2-bin.zip -o gradle.zip
+          unzip -q gradle.zip
+          ./gradle-8.2/bin/gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrbQuestAutoAd-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
