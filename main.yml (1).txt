@@ -1,0 +1,658 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Build OrbQuest Bot APK
+        run: |
+          set -e
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$ANDROID_HOME/licenses/android-sdk-license"
+
+          mkdir -p app/src/main/res/xml app/src/main/java/com/bot/orbquest
+
+          cat << 'EOF' > gradle.properties
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2048m
+          EOF
+
+          cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "OrbQuestBot"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.1.4' apply false
+          }
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.bot.orbquest'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.bot.orbquest"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 12
+                  versionName "12.0"
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <application
+                  android:label="OrbQuest AutoClicker"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:roundIcon="@android:drawable/sym_def_app_icon"
+                  android:theme="@android:style/Theme.DeviceDefault.Light.DarkActionBar">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <service
+                      android:name=".BotService"
+                      android:label="OrbQuest AutoClicker Service"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.accessibilityservice"
+                          android:resource="@xml/service_config" />
+                  </service>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/service_config.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeAllMask"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:canPerformGestures="true"
+              android:canRetrieveWindowContent="true"
+              android:notificationTimeout="50" />
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/bot/orbquest/MainActivity.java
+          package com.bot.orbquest;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  LinearLayout layout = new LinearLayout(this);
+                  layout.setOrientation(LinearLayout.VERTICAL);
+                  layout.setPadding(60, 80, 60, 60);
+                  layout.setBackgroundColor(Color.WHITE);
+
+                  TextView title = new TextView(this);
+                  title.setText("OrbQuest AutoClicker Panel");
+                  title.setTextSize(22);
+                  title.setTextColor(Color.BLACK);
+                  title.setPadding(0, 0, 0, 20);
+
+                  TextView info = new TextView(this);
+                  info.setText("1. Aktifkan Izin Overlay\n2. Aktifkan Aksesibilitas 'OrbQuest AutoClicker Service'\n3. Panel 3 Opsi + Target Iklan siap dipakai & digeser.");
+                  info.setTextSize(15);
+                  info.setTextColor(Color.DKGRAY);
+                  info.setPadding(0, 0, 0, 50);
+
+                  Button btnOverlay = new Button(this);
+                  btnOverlay.setText("1. AKTIFKAN IZIN OVERLAY");
+                  btnOverlay.setBackgroundColor(Color.parseColor("#1565C0"));
+                  btnOverlay.setTextColor(Color.WHITE);
+                  btnOverlay.setOnClickListener(v -> {
+                      try {
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                              startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                      Uri.parse("package:" + getPackageName())));
+                          }
+                      } catch (Exception e) {
+                          startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION));
+                      }
+                  });
+
+                  Button btnAccess = new Button(this);
+                  btnAccess.setText("2. AKTIFKAN AKSESIBILITAS");
+                  btnAccess.setBackgroundColor(Color.parseColor("#2E7D32"));
+                  btnAccess.setTextColor(Color.WHITE);
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          LinearLayout.LayoutParams.WRAP_CONTENT);
+                  lp.setMargins(0, 30, 0, 0);
+                  btnAccess.setLayoutParams(lp);
+                  btnAccess.setOnClickListener(v -> {
+                      try {
+                          startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                      } catch (Exception e) {
+                          Toast.makeText(this, "Buka Pengaturan -> Aksesibilitas manual", Toast.LENGTH_LONG).show();
+                      }
+                  });
+
+                  layout.addView(title);
+                  layout.addView(info);
+                  layout.addView(btnOverlay);
+                  layout.addView(btnAccess);
+                  setContentView(layout);
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/bot/orbquest/BotService.java
+          package com.bot.orbquest;
+
+          import android.accessibilityservice.AccessibilityService;
+          import android.accessibilityservice.GestureDescription;
+          import android.graphics.Color;
+          import android.graphics.Path;
+          import android.graphics.PixelFormat;
+          import android.graphics.Rect;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.provider.Settings;
+          import android.util.DisplayMetrics;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.view.accessibility.AccessibilityNodeInfo;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          public class BotService extends AccessibilityService {
+              private Handler handler = new Handler(Looper.getMainLooper());
+              private WindowManager wm;
+              private LinearLayout panelLayout;
+              private TextView targetMarker;
+              private WindowManager.LayoutParams panelParams;
+              private WindowManager.LayoutParams targetParams;
+
+              private Button btnOpt1; // 1. Auto Pop All Color (Sonic Speed)
+              private Button btnOpt2; // 2. Mode Iklan + Timer > 50s -> Auto Tap Target #3 ONLY saat di iklan
+              private Button btnOpt3; // 3. Tampil/Sembunyi Target #3 (Tap = Tampil/Sembunyi, Long Press = Reset/Geser)
+
+              private boolean isPopRunning = false;
+              private boolean isAdModeActive = false;
+              private boolean isTargetVisible = true;
+              private boolean isTarget3ClickingNow = false;
+
+              private int orbIdx = 0;
+              private int adElapsedSec = 0;
+              private int width;
+              private int height;
+
+              // Titik target #3 (bisa digeser bebas oleh user ke posisi tombol iklan)
+              private float targetX;
+              private float targetY;
+
+              // Grid seluruh warna pop / orb di arena permainan
+              private final float[][] allColorPopGrid = {
+                  {0.20f, 0.42f}, {0.35f, 0.42f}, {0.50f, 0.42f}, {0.65f, 0.42f}, {0.80f, 0.42f},
+                  {0.20f, 0.50f}, {0.35f, 0.50f}, {0.50f, 0.50f}, {0.65f, 0.50f}, {0.80f, 0.50f},
+                  {0.20f, 0.58f}, {0.35f, 0.58f}, {0.50f, 0.58f}, {0.65f, 0.58f}, {0.80f, 0.58f},
+                  {0.20f, 0.66f}, {0.35f, 0.66f}, {0.50f, 0.66f}, {0.65f, 0.66f}, {0.80f, 0.66f}
+              };
+
+              @Override
+              protected void onServiceConnected() {
+                  try {
+                      DisplayMetrics metrics = getResources().getDisplayMetrics();
+                      width = metrics.widthPixels;
+                      height = metrics.heightPixels;
+                      wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+
+                      // Default posisi target #3 di pojok kanan atas
+                      targetX = width * 0.90f;
+                      targetY = height * 0.06f;
+
+                      int overlayType = WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && Settings.canDrawOverlays(this)) {
+                          overlayType = (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+                                  ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                                  : WindowManager.LayoutParams.TYPE_PHONE;
+                      }
+
+                      buildControlPanel(overlayType);
+                      buildTargetMarker(overlayType);
+
+                      Toast.makeText(this, "Panel 3 Opsi Siap!", Toast.LENGTH_SHORT).show();
+                  } catch (Exception e) {
+                      Toast.makeText(this, "Aktifkan Izin Overlay & Aksesibilitas", Toast.LENGTH_LONG).show();
+                  }
+              }
+
+              private void buildControlPanel(int overlayType) {
+                  panelLayout = new LinearLayout(this);
+                  panelLayout.setOrientation(LinearLayout.VERTICAL);
+                  panelLayout.setPadding(18, 18, 18, 18);
+
+                  GradientDrawable bg = new GradientDrawable();
+                  bg.setColor(Color.parseColor("#DD121212"));
+                  bg.setCornerRadius(24f);
+                  bg.setStroke(2, Color.parseColor("#00E5FF"));
+                  panelLayout.setBackground(bg);
+
+                  TextView dragHeader = new TextView(this);
+                  dragHeader.setText("≡ PANEL BOT (GESER)");
+                  dragHeader.setTextColor(Color.parseColor("#00E5FF"));
+                  dragHeader.setTextSize(11);
+                  dragHeader.setGravity(Gravity.CENTER);
+                  dragHeader.setPadding(12, 8, 12, 12);
+
+                  // OPSI 1: Auto Pop All Color (Sonic Speed)
+                  btnOpt1 = createPanelButton("1. POP ALL: OFF", "#2E7D32");
+                  btnOpt1.setOnClickListener(v -> {
+                      isPopRunning = !isPopRunning;
+                      if (isPopRunning) {
+                          isAdModeActive = false;
+                          isTarget3ClickingNow = false;
+                          adElapsedSec = 0;
+                          orbIdx = 0;
+                          updateButtonStates();
+                          handler.removeCallbacks(popLoop);
+                          handler.removeCallbacks(adLoop);
+                          handler.post(popLoop);
+                      } else {
+                          updateButtonStates();
+                          handler.removeCallbacks(popLoop);
+                      }
+                  });
+
+                  // OPSI 2: Mode Iklan -> >50s Target #3 klik terus ONLY selama masih di iklan
+                  btnOpt2 = createPanelButton("2. IKLAN (0s/50s): OFF", "#1565C0");
+                  btnOpt2.setOnClickListener(v -> {
+                      isAdModeActive = !isAdModeActive;
+                      if (isAdModeActive) {
+                          isPopRunning = false;
+                          isTarget3ClickingNow = false;
+                          adElapsedSec = 0;
+                          updateButtonStates();
+                          handler.removeCallbacks(popLoop);
+                          handler.removeCallbacks(adLoop);
+                          handler.post(adLoop);
+                      } else {
+                          isTarget3ClickingNow = false;
+                          adElapsedSec = 0;
+                          updateButtonStates();
+                          handler.removeCallbacks(adLoop);
+                      }
+                  });
+
+                  // OPSI 3: Tampilkan / Sembunyikan Titik Target #3 yang bisa digeser
+                  btnOpt3 = createPanelButton("3. TARGET: ON", "#6A1B9A");
+                  btnOpt3.setOnClickListener(v -> {
+                      isTargetVisible = !isTargetVisible;
+                      if (targetMarker != null) {
+                          targetMarker.setVisibility(isTargetVisible ? View.VISIBLE : View.GONE);
+                      }
+                      updateButtonStates();
+                  });
+
+                  panelLayout.addView(dragHeader);
+                  panelLayout.addView(btnOpt1);
+                  panelLayout.addView(btnOpt2);
+                  panelLayout.addView(btnOpt3);
+
+                  panelParams = new WindowManager.LayoutParams(
+                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          overlayType,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                          PixelFormat.TRANSLUCENT);
+                  panelParams.gravity = Gravity.TOP | Gravity.START;
+                  panelParams.x = 24;
+                  panelParams.y = 220;
+
+                  // Drag seluruh panel lewat header
+                  dragHeader.setOnTouchListener(new View.OnTouchListener() {
+                      private int initX, initY;
+                      private float initTouchX, initTouchY;
+
+                      @Override
+                      public boolean onTouch(View v, MotionEvent event) {
+                          switch (event.getAction()) {
+                              case MotionEvent.ACTION_DOWN:
+                                  initX = panelParams.x;
+                                  initY = panelParams.y;
+                                  initTouchX = event.getRawX();
+                                  initTouchY = event.getRawY();
+                                  return true;
+                              case MotionEvent.ACTION_MOVE:
+                                  panelParams.x = Math.max(0, initX + (int) (event.getRawX() - initTouchX));
+                                  panelParams.y = Math.max(0, initY + (int) (event.getRawY() - initTouchY));
+                                  wm.updateViewLayout(panelLayout, panelParams);
+                                  return true;
+                          }
+                          return false;
+                      }
+                  });
+
+                  wm.addView(panelLayout, panelParams);
+              }
+
+              private void buildTargetMarker(int overlayType) {
+                  targetMarker = new TextView(this);
+                  targetMarker.setText("3");
+                  targetMarker.setTextColor(Color.WHITE);
+                  targetMarker.setTextSize(14);
+                  targetMarker.setGravity(Gravity.CENTER);
+
+                  int sizePx = 84;
+                  GradientDrawable circle = new GradientDrawable();
+                  circle.setShape(GradientDrawable.OVAL);
+                  circle.setColor(Color.parseColor("#CCFF1744"));
+                  circle.setStroke(4, Color.YELLOW);
+                  targetMarker.setBackground(circle);
+
+                  targetParams = new WindowManager.LayoutParams(
+                          sizePx,
+                          sizePx,
+                          overlayType,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                          PixelFormat.TRANSLUCENT);
+                  targetParams.gravity = Gravity.TOP | Gravity.START;
+                  targetParams.x = (int) (targetX - sizePx / 2f);
+                  targetParams.y = (int) (targetY - sizePx / 2f);
+
+                  // Target #3 bisa digeser bebas ke mana pun posisi iklan berada
+                  targetMarker.setOnTouchListener(new View.OnTouchListener() {
+                      private int initX, initY;
+                      private float initTouchX, initTouchY;
+
+                      @Override
+                      public boolean onTouch(View v, MotionEvent event) {
+                          switch (event.getAction()) {
+                              case MotionEvent.ACTION_DOWN:
+                                  initX = targetParams.x;
+                                  initY = targetParams.y;
+                                  initTouchX = event.getRawX();
+                                  initTouchY = event.getRawY();
+                                  return true;
+                              case MotionEvent.ACTION_MOVE:
+                                  targetParams.x = Math.max(0, initX + (int) (event.getRawX() - initTouchX));
+                                  targetParams.y = Math.max(0, initY + (int) (event.getRawY() - initTouchY));
+                                  targetX = targetParams.x + (sizePx / 2f);
+                                  targetY = targetParams.y + (sizePx / 2f);
+                                  wm.updateViewLayout(targetMarker, targetParams);
+                                  return true;
+                          }
+                          return false;
+                      }
+                  });
+
+                  wm.addView(targetMarker, targetParams);
+              }
+
+              private Button createPanelButton(String text, String colorHex) {
+                  Button b = new Button(this);
+                  b.setText(text);
+                  b.setTextSize(11);
+                  b.setTextColor(Color.WHITE);
+                  b.setPadding(20, 8, 20, 8);
+                  GradientDrawable d = new GradientDrawable();
+                  d.setColor(Color.parseColor(colorHex));
+                  d.setCornerRadius(14f);
+                  b.setBackground(d);
+                  LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT,
+                          LinearLayout.LayoutParams.WRAP_CONTENT);
+                  lp.setMargins(0, 6, 0, 0);
+                  b.setLayoutParams(lp);
+                  return b;
+              }
+
+              private void updateButtonStates() {
+                  if (btnOpt1 != null) {
+                      btnOpt1.setText(isPopRunning ? "1. POP ALL: ON (SONIC)" : "1. POP ALL: OFF");
+                      ((GradientDrawable) btnOpt1.getBackground()).setColor(
+                              Color.parseColor(isPopRunning ? "#C62828" : "#2E7D32"));
+                  }
+                  if (btnOpt2 != null) {
+                      if (!isAdModeActive) {
+                          btnOpt2.setText("2. IKLAN (0s/50s): OFF");
+                          ((GradientDrawable) btnOpt2.getBackground()).setColor(Color.parseColor("#1565C0"));
+                      } else if (isTarget3ClickingNow) {
+                          btnOpt2.setText("2. T3 KLIK (" + adElapsedSec + "s): IKLAN");
+                          ((GradientDrawable) btnOpt2.getBackground()).setColor(Color.parseColor("#D81B60"));
+                      } else {
+                          btnOpt2.setText("2. IKLAN (" + adElapsedSec + "s/50s): ON");
+                          ((GradientDrawable) btnOpt2.getBackground()).setColor(Color.parseColor("#EF6C00"));
+                      }
+                  }
+                  if (btnOpt3 != null) {
+                      btnOpt3.setText(isTargetVisible ? "3. TARGET: ON" : "3. TARGET: HIDDEN");
+                      ((GradientDrawable) btnOpt3.getBackground()).setColor(
+                              Color.parseColor(isTargetVisible ? "#6A1B9A" : "#424242"));
+                  }
+              }
+
+              // LOOP 1: Auto Pop All Color secepat Sonic di dalam game (interval 45ms, stroke 20ms)
+              private final Runnable popLoop = new Runnable() {
+                  @Override
+                  public void run() {
+                      if (!isPopRunning) return;
+
+                      AccessibilityNodeInfo root = getRootInActiveWindow();
+                      String pkg = (root != null && root.getPackageName() != null)
+                              ? root.getPackageName().toString().toLowerCase() : "";
+
+                      // Jika tiba-tiba iklan terbuka otomatis saat main, pindah otomatis ke mode iklan (timer 50s -> Target #3)
+                      if (isAdScreen(root, pkg)) {
+                          isPopRunning = false;
+                          isAdModeActive = true;
+                          isTarget3ClickingNow = false;
+                          adElapsedSec = 0;
+                          updateButtonStates();
+                          handler.post(adLoop);
+                          return;
+                      }
+
+                      // Klik tombol Klaim / Pop Reward jika muncul di layar game
+                      if (tryClickClaim(root)) {
+                          handler.postDelayed(this, 120);
+                          return;
+                      }
+
+                      float[] pt = allColorPopGrid[orbIdx % allColorPopGrid.length];
+                      fastTap(width * pt[0], height * pt[1]);
+                      orbIdx++;
+
+                      // Kecepatan Sonic di dalam game (45 milidetik per ketukan)
+                      handler.postDelayed(this, 45);
+                  }
+              };
+
+              // LOOP 2: Mode Iklan -> >50 detik klik Target #3 terus ONLY saat masih di iklan; keluar/kembali ke game langsung stop klik Target #3
+              private final Runnable adLoop = new Runnable() {
+                  @Override
+                  public void run() {
+                      if (!isAdModeActive) return;
+
+                      AccessibilityNodeInfo root = getRootInActiveWindow();
+                      String pkg = (root != null && root.getPackageName() != null)
+                              ? root.getPackageName().toString().toLowerCase() : "";
+
+                      boolean externalBrowserOrStore = pkg.contains("vending") || pkg.contains("chrome") || pkg.contains("browser");
+                      boolean stillInAd = externalBrowserOrStore || isAdScreen(root, pkg);
+
+                      // Jika sudah lewat 50 detik dan belum kembali ke game / masih di iklan -> Target #3 klik terus
+                      if (adElapsedSec > 50) {
+                          if (!stillInAd) {
+                              // Sudah kembali ke game / keluar dari iklan -> STOP klik Target #3 dan lanjutkan POP ALL
+                              isTarget3ClickingNow = false;
+                              isAdModeActive = false;
+                              adElapsedSec = 0;
+                              isPopRunning = true;
+                              updateButtonStates();
+                              handler.postDelayed(popLoop, 250);
+                              return;
+                          }
+
+                          isTarget3ClickingNow = true;
+                          normalTap(targetX, targetY);
+                          adElapsedSec++;
+                          updateButtonStates();
+                          handler.postDelayed(this, 350);
+                          return;
+                      }
+
+                      // Sebelum lewat 50 detik: hitung detik iklan saja, jangan klik Target #3 dulu
+                      isTarget3ClickingNow = false;
+                      adElapsedSec++;
+                      updateButtonStates();
+                      handler.postDelayed(this, 1000);
+                  }
+              };
+
+              private boolean tryClickClaim(AccessibilityNodeInfo node) {
+                  if (node == null) return false;
+                  CharSequence t = node.getText();
+                  CharSequence d = node.getContentDescription();
+                  String label = ((t != null ? t.toString() : "") + " " + (d != null ? d.toString() : "")).toLowerCase().trim();
+                  if (label.contains("klaim") || label.contains("claim") || label.contains("reward") || label.contains("hadiah")) {
+                      Rect r = new Rect();
+                      node.getBoundsInScreen(r);
+                      if (r.width() > 0 && r.height() > 0) {
+                          fastTap(r.centerX(), r.centerY());
+                          return true;
+                      }
+                  }
+                  for (int i = 0; i < node.getChildCount(); i++) {
+                      if (tryClickClaim(node.getChild(i))) return true;
+                  }
+                  return false;
+              }
+
+              private boolean isAdScreen(AccessibilityNodeInfo node, String pkg) {
+                  if (!pkg.isEmpty() && !pkg.contains("orbquest") && !pkg.contains("bot.orbquest")) {
+                      return true;
+                  }
+                  if (node == null) return false;
+                  CharSequence t = node.getText();
+                  CharSequence d = node.getContentDescription();
+                  String s = ((t != null ? t.toString() : "") + " " + (d != null ? d.toString() : "")).toLowerCase();
+                  if (s.contains("install") || s.contains("pasang") || s.contains("google play") ||
+                      s.contains("skip ad") || s.contains("close ad") || s.contains("learn more") ||
+                      s.contains("pelajari lebih lanjut") || s.contains("rewarded")) {
+                      return true;
+                  }
+                  for (int i = 0; i < node.getChildCount(); i++) {
+                      if (isAdScreen(node.getChild(i), pkg)) return true;
+                  }
+                  return false;
+              }
+
+              private void fastTap(float x, float y) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                      Path path = new Path();
+                      path.moveTo(x, y);
+                      GestureDescription.Builder builder = new GestureDescription.Builder();
+                      builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 20));
+                      dispatchGesture(builder.build(), null, null);
+                  }
+              }
+
+              private void normalTap(float x, float y) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                      Path path = new Path();
+                      path.moveTo(x, y);
+                      GestureDescription.Builder builder = new GestureDescription.Builder();
+                      builder.addStroke(new GestureDescription.StrokeDescription(path, 0, 70));
+                      dispatchGesture(builder.build(), null, null);
+                  }
+              }
+
+              @Override
+              public void onDestroy() {
+                  super.onDestroy();
+                  handler.removeCallbacks(popLoop);
+                  handler.removeCallbacks(adLoop);
+                  if (wm != null && panelLayout != null) {
+                      try { wm.removeView(panelLayout); } catch (Exception ignored) {}
+                  }
+                  if (wm != null && targetMarker != null) {
+                      try { wm.removeView(targetMarker); } catch (Exception ignored) {}
+                  }
+              }
+
+              @Override public void onAccessibilityEvent(AccessibilityEvent event) {}
+              @Override public void onInterrupt() {}
+          }
+          EOF
+
+          curl -fL https://services.gradle.org/distributions/gradle-8.2-bin.zip -o gradle.zip
+          unzip -q gradle.zip
+          ./gradle-8.2/bin/gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrbQuestAutoAd-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
