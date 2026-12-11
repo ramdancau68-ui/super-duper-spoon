@@ -1,0 +1,476 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Build OrbQuest AutoPlay APK
+        run: |
+          set -e
+          mkdir -p "$ANDROID_HOME/licenses"
+          printf "\n24333f8a63b6825ea9c5514f83c2829b004d1fee\nd56f5187479451eabf01fb78af6dfcb131a6481e\n" > "$ANDROID_HOME/licenses/android-sdk-license"
+
+          mkdir -p app/src/main/res/xml app/src/main/java/com/bot/orbquest
+
+          cat << 'EOF' > gradle.properties
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx2048m
+          EOF
+
+          cat << 'EOF' > settings.gradle
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "OrbQuestBot"
+          include ':app'
+          EOF
+
+          cat << 'EOF' > build.gradle
+          plugins {
+              id 'com.android.application' version '8.1.4' apply false
+          }
+          EOF
+
+          cat << 'EOF' > app/build.gradle
+          plugins {
+              id 'com.android.application'
+          }
+
+          android {
+              namespace 'com.bot.orbquest'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId "com.bot.orbquest"
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 20
+                  versionName "20.0"
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/AndroidManifest.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.VIBRATE" />
+              <application android:label="OrbQuest AutoPlay"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:theme="@android:style/Theme.DeviceDefault.Light.DarkActionBar">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <service android:name=".BotService" android:label="OrbQuest AutoPlay"
+                      android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.accessibilityservice.AccessibilityService" />
+                      </intent-filter>
+                      <meta-data android:name="android.accessibilityservice" android:resource="@xml/service_config" />
+                  </service>
+              </application>
+          </manifest>
+          EOF
+
+          cat << 'EOF' > app/src/main/res/xml/service_config.xml
+          <?xml version="1.0" encoding="utf-8"?>
+          <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+              android:accessibilityEventTypes="typeWindowStateChanged"
+              android:accessibilityFeedbackType="feedbackGeneric"
+              android:canPerformGestures="true"
+              android:canRetrieveWindowContent="true"
+              android:canTakeScreenshot="true"
+              android:notificationTimeout="50" />
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/bot/orbquest/MainActivity.java
+          package com.bot.orbquest;
+
+          import android.app.Activity;
+          import android.content.Intent;
+          import android.os.Bundle;
+          import android.provider.Settings;
+          import android.widget.Button;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+
+          public class MainActivity extends Activity {
+              @Override
+              protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  LinearLayout l = new LinearLayout(this);
+                  l.setOrientation(LinearLayout.VERTICAL);
+                  l.setPadding(60, 80, 60, 60);
+                  TextView t = new TextView(this);
+                  t.setTextSize(16);
+                  t.setText("1. Aktifkan aksesibilitas OrbQuest AutoPlay\n2. Buka Orb Quest\n3. Geser tombol 1 sampai kotak putih menutupi bola, lalu tekan GAS\n\nIklan dan pop-up ditangani sendiri. Butuh Android 11+.");
+                  Button btn = new Button(this);
+                  btn.setText("BUKA AKSESIBILITAS");
+                  btn.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)));
+                  l.addView(t);
+                  l.addView(btn);
+                  setContentView(l);
+              }
+          }
+          EOF
+
+          cat << 'EOF' > app/src/main/java/com/bot/orbquest/BotService.java
+          package com.bot.orbquest;
+
+          import android.accessibilityservice.AccessibilityService;
+          import android.accessibilityservice.GestureDescription;
+          import android.graphics.Bitmap;
+          import android.graphics.Color;
+          import android.graphics.Path;
+          import android.graphics.PixelFormat;
+          import android.graphics.Rect;
+          import android.graphics.drawable.GradientDrawable;
+          import android.os.Vibrator;
+          import android.hardware.HardwareBuffer;
+          import android.os.Build;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.view.Display;
+          import android.view.Gravity;
+          import android.view.MotionEvent;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.view.accessibility.AccessibilityEvent;
+          import android.view.accessibility.AccessibilityNodeInfo;
+          import android.widget.Button;
+          import android.widget.TextView;
+          import android.widget.Toast;
+
+          import java.util.ArrayList;
+          import java.util.Collections;
+          import java.util.List;
+
+          public class BotService extends AccessibilityService {
+              private static final String GAME = "com.omndev.mqgame.globeblast";
+              private static final String[] AD_HINTS = {"adactivity", ".ads.", "interstitial", "applovin",
+                      "openadsdk", "vungle", "mbridge", "ironsource", "inmobi", "chartboost", "mintegral",
+                      "unity3d", "adcolony", "bytedance", "fyber", "bigo", "moloco", "liftoff"};
+
+              private final Handler handler = new Handler(Looper.getMainLooper());
+              private WindowManager wm;
+              private WindowManager.LayoutParams lp;
+              private Button btn;
+              private View frame;
+              private TextView handle;
+              private WindowManager.LayoutParams frameLp, handleLp;
+              private final Runnable adAlarm = () -> {
+                  Vibrator v = (Vibrator) getSystemService(VIBRATOR_SERVICE);
+                  v.vibrate(new long[]{0, 500, 250, 500, 250, 500}, -1);
+                  Toast.makeText(this, "Iklan sudah 50 detik, tutup manual ya", Toast.LENGTH_LONG).show();
+              };
+              private boolean running = false;
+              private boolean adScreen = false;
+              private int gen = 0;
+
+              @Override
+              protected void onServiceConnected() {
+                  wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+                  btn = new Button(this);
+                  lp = new WindowManager.LayoutParams(
+                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          WindowManager.LayoutParams.WRAP_CONTENT,
+                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
+                          PixelFormat.TRANSLUCENT);
+                  lp.gravity = Gravity.TOP | Gravity.START;
+                  lp.x = 10;
+                  lp.y = 300;
+                  btn.setOnTouchListener(new View.OnTouchListener() {
+                      float downX, downY;
+                      int startX, startY;
+                      boolean moved;
+
+                      @Override
+                      public boolean onTouch(View v, MotionEvent e) {
+                          if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                              downX = e.getRawX(); downY = e.getRawY();
+                              startX = lp.x; startY = lp.y;
+                              moved = false;
+                          } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                              float dx = e.getRawX() - downX, dy = e.getRawY() - downY;
+                              if (Math.abs(dx) > 20 || Math.abs(dy) > 20) moved = true;
+                              if (moved) {
+                                  lp.x = startX + (int) dx;
+                                  lp.y = startY + (int) dy;
+                                  wm.updateViewLayout(btn, lp);
+                              }
+                          } else if (e.getAction() == MotionEvent.ACTION_UP && !moved) {
+                              toggle();
+                          }
+                          return true;
+                      }
+                  });
+                  paint();
+                  addArea();
+                  wm.addView(btn, lp);
+              }
+
+              private WindowManager.LayoutParams params(int w, int h, int x, int y, int extra) {
+                  WindowManager.LayoutParams p = new WindowManager.LayoutParams(w, h,
+                          WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                                  | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS | extra,
+                          PixelFormat.TRANSLUCENT);
+                  p.gravity = Gravity.TOP | Gravity.START;
+                  p.x = x;
+                  p.y = y;
+                  return p;
+              }
+
+              // Kotak putih = area ketuk (tembus sentuhan). Bulatan "1" = pegangan untuk menggeser.
+              private void addArea() {
+                  android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+                  wm.getDefaultDisplay().getRealMetrics(m);
+                  final int size = (int) (m.widthPixels * 0.11f);
+                  int x = (int) (m.widthPixels * 0.07f), y = (int) (m.heightPixels * 0.43f);
+
+                  frame = new View(this);
+                  GradientDrawable box = new GradientDrawable();
+                  box.setStroke(4, Color.WHITE);
+                  frame.setBackground(box);
+                  frameLp = params((int) (m.widthPixels * 0.86f), (int) (m.heightPixels * 0.36f), x, y,
+                          WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+
+                  handle = new TextView(this);
+                  handle.setText("1");
+                  handle.setGravity(Gravity.CENTER);
+                  handle.setTextColor(Color.BLACK);
+                  GradientDrawable dot = new GradientDrawable();
+                  dot.setShape(GradientDrawable.OVAL);
+                  dot.setColor(Color.WHITE);
+                  handle.setBackground(dot);
+                  handleLp = params(size, size, x, y - size, 0);
+                  handle.setOnTouchListener(new View.OnTouchListener() {
+                      float downX, downY;
+                      int startX, startY;
+
+                      @Override
+                      public boolean onTouch(View v, MotionEvent e) {
+                          if (e.getAction() == MotionEvent.ACTION_DOWN) {
+                              downX = e.getRawX(); downY = e.getRawY();
+                              startX = handleLp.x; startY = handleLp.y;
+                          } else if (e.getAction() == MotionEvent.ACTION_MOVE) {
+                              handleLp.x = startX + (int) (e.getRawX() - downX);
+                              handleLp.y = startY + (int) (e.getRawY() - downY);
+                              frameLp.x = handleLp.x;
+                              frameLp.y = handleLp.y + size;
+                              wm.updateViewLayout(handle, handleLp);
+                              wm.updateViewLayout(frame, frameLp);
+                          }
+                          return true;
+                      }
+                  });
+                  wm.addView(frame, frameLp);
+                  wm.addView(handle, handleLp);
+              }
+
+              private void toggle() {
+                  if (!running && Build.VERSION.SDK_INT < 30) {
+                      Toast.makeText(this, "Butuh Android 11 ke atas", Toast.LENGTH_LONG).show();
+                      return;
+                  }
+                  running = !running;
+                  gen++;
+                  handler.removeCallbacksAndMessages(null);
+                  if (running) lp.flags |= WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+                  else lp.flags &= ~WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON;
+                  wm.updateViewLayout(btn, lp);
+                  paint();
+                  if (running) loop(gen);
+              }
+
+              private void paint() {
+                  btn.setText(running ? "STOP" : "GAS");
+                  btn.setBackgroundColor(Color.parseColor(running ? "#C62828" : "#2E7D32"));
+                  btn.setTextColor(Color.WHITE);
+              }
+
+              private void later(final int g, long ms) {
+                  handler.postDelayed(() -> loop(g), ms);
+              }
+
+              private boolean inGame() {
+                  AccessibilityNodeInfo root = getRootInActiveWindow();
+                  return !adScreen && root != null && root.getPackageName() != null
+                          && GAME.equals(root.getPackageName().toString());
+              }
+
+              @android.annotation.TargetApi(30)
+              private void loop(final int g) {
+                  if (g != gen || !running) return;
+                  if (!inGame()) { later(g, 500); return; }
+                  takeScreenshot(Display.DEFAULT_DISPLAY, getMainExecutor(), new TakeScreenshotCallback() {
+                      @Override
+                      public void onSuccess(ScreenshotResult result) {
+                          if (g != gen) { result.getHardwareBuffer().close(); return; }
+                          Bitmap bmp = null;
+                          HardwareBuffer hb = result.getHardwareBuffer();
+                          Bitmap hw = Bitmap.wrapHardwareBuffer(hb, result.getColorSpace());
+                          if (hw != null) {
+                              bmp = hw.copy(Bitmap.Config.ARGB_8888, false);
+                              hw.recycle();
+                          }
+                          hb.close();
+                          play(g, bmp);
+                      }
+
+                      @Override
+                      public void onFailure(int code) {
+                          later(g, 100);
+                      }
+                  });
+              }
+
+              private void play(final int g, Bitmap bmp) {
+                  if (bmp == null || !inGame() || !boardVisible(bmp) || greenButton(bmp)) {
+                      if (bmp != null) bmp.recycle();
+                      later(g, 500);
+                      return;
+                  }
+                  List<float[]> orbs = findOrbs(bmp);
+                  bmp.recycle();
+                  if (orbs.isEmpty()) { later(g, 100); return; }
+                  Collections.shuffle(orbs);
+                  GestureDescription.Builder b = new GestureDescription.Builder();
+                  int n = Math.min(orbs.size(), GestureDescription.getMaxStrokeCount());
+                  for (int i = 0; i < n; i++) {
+                      Path p = new Path();
+                      p.moveTo(orbs.get(i)[0], orbs.get(i)[1]);
+                      b.addStroke(new GestureDescription.StrokeDescription(p, i * 14L, 10));
+                  }
+                  boolean sent = dispatchGesture(b.build(), new GestureResultCallback() {
+                      @Override
+                      public void onCompleted(GestureDescription d) { later(g, 1); }
+
+                      @Override
+                      public void onCancelled(GestureDescription d) { later(g, 300); }
+                  }, null);
+                  if (!sent) later(g, 300);
+              }
+
+              // Latar biru mangkuk terlihat = layar main, bukan iklan atau pop-up
+              private boolean boardVisible(Bitmap bmp) {
+                  float[][] pts = {{0.50f, 0.26f}, {0.50f, 0.30f}, {0.46f, 0.34f}, {0.54f, 0.34f}, {0.50f, 0.22f}};
+                  int ok = 0;
+                  float[] hsv = new float[3];
+                  for (float[] p : pts) {
+                      Color.colorToHSV(bmp.getPixel((int) (bmp.getWidth() * p[0]), (int) (bmp.getHeight() * p[1])), hsv);
+                      if (hsv[0] >= 190f && hsv[0] <= 250f && hsv[1] >= 0.25f && hsv[1] <= 0.55f && hsv[2] >= 0.85f) ok++;
+                  }
+                  return ok >= 3;
+              }
+
+              // Tombol hijau lebar (Klaim) tidak pernah disentuh
+              private boolean greenButton(Bitmap bmp) {
+                  int w = bmp.getWidth(), h = bmp.getHeight();
+                  for (int y = (int) (h * 0.40f); y < (int) (h * 0.90f); y += 12) {
+                      int run = 0;
+                      for (int x = 0; x < w; x += 8) {
+                          int c = bmp.getPixel(x, y);
+                          int r = Color.red(c), g = Color.green(c), bl = Color.blue(c);
+                          run = (g >= 140 && g - r >= 45 && g - bl >= 35) ? run + 8 : 0;
+                          if (run > w * 0.30f) return true;
+                      }
+                  }
+                  return false;
+              }
+
+              private List<float[]> findOrbs(Bitmap bmp) {
+                  List<float[]> out = new ArrayList<>();
+                  Rect own = new Rect();
+                  int[] loc = new int[2];
+                  btn.getLocationOnScreen(loc);
+                  own.set(loc[0] - 10, loc[1] - 10, loc[0] + btn.getWidth() + 10, loc[1] + btn.getHeight() + 10);
+                  float[] hsv = new float[3];
+                  int[] at = new int[2];
+                  frame.getLocationOnScreen(at);
+                  int stepX = Math.max(8, bmp.getWidth() / 22);
+                  for (int y = at[1] + 10; y < at[1] + frame.getHeight() - 10; y += stepX) {
+                      for (int x = at[0] + 10; x < at[0] + frame.getWidth() - 10; x += stepX) {
+                          if (x < 0 || y < 0 || x >= bmp.getWidth() || y >= bmp.getHeight() || own.contains(x, y)) continue;
+                          Color.colorToHSV(bmp.getPixel(x, y), hsv);
+                          boolean bg = hsv[0] >= 190f && hsv[0] <= 255f;
+                          if (hsv[2] >= 0.60f && hsv[1] >= (bg ? 0.65f : 0.50f)) out.add(new float[]{x, y});
+                      }
+                  }
+                  return out;
+              }
+
+              @Override
+              public void onAccessibilityEvent(AccessibilityEvent e) {
+                  if (e == null || e.getClassName() == null) return;
+                  String c = e.getClassName().toString().toLowerCase();
+                  boolean hit = false;
+                  for (String h : AD_HINTS) if (c.contains(h)) hit = true;
+                  if (hit && !adScreen) {
+                      adScreen = true;
+                      if (running) handler.postDelayed(adAlarm, 50000);
+                  } else if (!hit && c.endsWith("activity")) {
+                      adScreen = false;
+                      handler.removeCallbacks(adAlarm);
+                  }
+              }
+
+              @Override
+              public void onInterrupt() {}
+
+              @Override
+              public void onDestroy() {
+                  running = false;
+                  handler.removeCallbacksAndMessages(null);
+                  if (btn != null) wm.removeView(btn);
+                  if (frame != null) wm.removeView(frame);
+                  if (handle != null) wm.removeView(handle);
+                  super.onDestroy();
+              }
+          }
+          EOF
+
+          curl -fL https://services.gradle.org/distributions/gradle-8.2-bin.zip -o gradle.zip
+          unzip -q gradle.zip
+          ./gradle-8.2/bin/gradle assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrbQuestAutoPlay-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
